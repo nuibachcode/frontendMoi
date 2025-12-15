@@ -15,11 +15,8 @@ import "react-datepicker/dist/react-datepicker.css";
 import { Link, useNavigate } from "react-router-dom";
 import axios from "axios";
 import moment from "moment";
-//import "./Booking.css"; // Nếu bạn muốn custom thêm CSS
 
-// --- CẤU HÌNH MÀU SẮC & STYLE ---
-const PRIMARY_COLOR = "#00b5ad"; // Màu xanh ngọc hiện đại
-const BG_LIGHT = "#f8f9fa";
+// --- CẤU HÌNH STYLE ---
 const ACTIVE_SERVICE_BG = "#e6fffa";
 const ACTIVE_SERVICE_BORDER = "#00b5ad";
 
@@ -47,14 +44,13 @@ const Booking = () => {
   const [isBooked, setIsBooked] = useState(false);
   const [user, setUser] = useState(null);
 
-  // --- INIT DATA ---
+  // --- 1. KHỞI TẠO DỮ LIỆU ---
   useEffect(() => {
     const storedUser = JSON.parse(localStorage.getItem("user"));
     const token = localStorage.getItem("token");
 
     if (!storedUser || !token) {
-      const isconfirm = window.confirm("Bạn cần đăng nhập để đặt lịch!");
-      if (isconfirm) {
+      if (window.confirm("Bạn cần đăng nhập để đặt lịch!")) {
         navigate("/account/login");
       } else {
         navigate("/");
@@ -67,29 +63,35 @@ const Booking = () => {
 
   const fetchInitialData = async () => {
     try {
+      // GỌI API QUA GATEWAY 8080 (DÙNG PATH MỚI ĐỂ TRÁNH LỖI 400)
       const [resDoctor, resService, resSpecialty] = await Promise.all([
-        axios.get("http://localhost:8081/api/doctor-info"),
-        axios.get("http://localhost:8081/api/services"),
-        axios.get("http://localhost:8081/api/specialties"),
+        axios.get("http://localhost:8080/api/bookings/get-doctors"), // <--- Path mới
+        axios.get("http://localhost:8080/api/bookings/get-services"), // <--- Path mới
+        axios.get("http://localhost:8080/api/specialties"), // API Chuyên khoa
       ]);
 
-      if (resDoctor.data.EC === 0) setDoctors(resDoctor.data.DT);
-      if (resService.data.EC === 0) setServices(resService.data.DT);
+      // 1. Set Bác sĩ (DoctorInfo)
+      if (resDoctor.data && resDoctor.data.EC === 0) {
+        setDoctors(resDoctor.data.DT);
+      }
 
-      if (resSpecialty.data.EC === 0) {
-        // Map data chuyên khoa chuẩn
-        const formatted = resSpecialty.data.DT.map((item) => ({
-          id: item.id,
-          name: item.nameSpecialty,
-        }));
-        setSpecialties(formatted);
+      // 2. Set Dịch vụ
+      if (resService.data && resService.data.EC === 0) {
+        setServices(resService.data.DT);
+      }
+
+      // 3. Set Chuyên khoa
+      // Kiểm tra cấu trúc trả về của API Specialties (có thể là DT hoặc data)
+      if (resSpecialty.data) {
+        const data = resSpecialty.data.DT || resSpecialty.data.data || [];
+        setSpecialties(data);
       }
     } catch (error) {
-      console.log("Error fetching data:", error);
+      console.log("Error fetching initial data:", error);
     }
   };
 
-  // --- FETCH SCHEDULE ---
+  // --- 2. LẤY LỊCH LÀM VIỆC ---
   useEffect(() => {
     if (bookingData.doctorId && bookingData.selectedDate) {
       fetchSchedule();
@@ -98,13 +100,23 @@ const Booking = () => {
 
   const fetchSchedule = async () => {
     try {
-      const dateString = moment(bookingData.selectedDate).format("YYYY-MM-DD");
+      // Gọi API lấy lịch (Booking Service)
       const res = await axios.get(
-        `http://localhost:8081/api/schedule-by-date?doctorId=${bookingData.doctorId}&date=${dateString}`
+        `http://localhost:8080/api/bookings/doctor-schedule?doctorId=${bookingData.doctorId}`
       );
+
       if (res.data.EC === 0) {
-        setSchedules(res.data.DT);
-        // Reset giờ khi đổi ngày
+        // Lọc lịch theo ngày đã chọn ở Client
+        const selectedDateStr = moment(bookingData.selectedDate).format(
+          "YYYY-MM-DD"
+        );
+        const dailySchedules = res.data.DT.filter(
+          (s) => s.dateWork === selectedDateStr
+        );
+
+        setSchedules(dailySchedules);
+
+        // Reset giờ khi đổi ngày/bác sĩ
         setBookingData((prev) => ({
           ...prev,
           scheduleId: null,
@@ -114,10 +126,11 @@ const Booking = () => {
       }
     } catch (error) {
       console.log("Error fetching schedule:", error);
+      setSchedules([]);
     }
   };
 
-  // --- CALCULATE PRICE ---
+  // --- 3. TÍNH TỔNG TIỀN ---
   useEffect(() => {
     const total = bookingData.serviceIds.reduce((sum, serviceId) => {
       const service = services.find((s) => s.id === serviceId);
@@ -128,11 +141,10 @@ const Booking = () => {
 
   // --- HANDLERS ---
 
-  // LOGIC SỬA LỖI LỌC BÁC SĨ:
-  // So sánh trực tiếp specialtyId của bác sĩ với specialtyId đang chọn
+  // Lọc bác sĩ theo chuyên khoa (Sử dụng DoctorInfo entity)
   const filteredDoctors = doctors.filter((d) => {
     if (!bookingData.specialtyId) return false;
-    // Dùng toán tử == để so sánh lỏng (string vs number) cho an toàn
+    // So sánh specialtyId trong bảng DoctorInfo với specialtyId đang chọn
     return d.specialtyId == bookingData.specialtyId;
   });
 
@@ -158,14 +170,27 @@ const Booking = () => {
 
   const handleBookingSubmit = async (e) => {
     e.preventDefault();
-    if (!bookingData.scheduleId || bookingData.serviceIds.length === 0) {
-      alert("Vui lòng chọn Dịch vụ và Giờ khám!");
+    if (!bookingData.scheduleId) {
+      alert("Vui lòng chọn Giờ khám!");
       return;
     }
+    if (bookingData.serviceIds.length === 0) {
+      alert("Vui lòng chọn ít nhất 1 Dịch vụ!");
+      return;
+    }
+
     setIsProcessing(true);
 
     try {
       const token = localStorage.getItem("token");
+
+      const selectedSpecialty = specialties.find(
+        (s) => s.id == bookingData.specialtyId
+      );
+      const specialtyName = selectedSpecialty
+        ? selectedSpecialty.nameSpecialty
+        : "Tổng quát";
+
       const payload = {
         patientId: user.id,
         doctorId: bookingData.doctorId,
@@ -173,18 +198,14 @@ const Booking = () => {
         dateBooking: moment(bookingData.selectedDate).format("YYYY-MM-DD"),
         timeStart: bookingData.timeStart,
         timeEnd: bookingData.timeEnd,
-        services: bookingData.serviceIds,
-        description: `Đặt khám qua Web - Chuyên khoa ${
-          specialties.find((s) => s.id == bookingData.specialtyId)?.name
-        }`,
+        serviceIds: bookingData.serviceIds,
+        description: `Đặt khám Web - CK ${specialtyName}`,
       };
 
       const res = await axios.post(
-        "http://localhost:8081/api/bookings",
+        "http://localhost:8080/api/bookings",
         payload,
-        {
-          headers: { Authorization: `Bearer ${token}` },
-        }
+        { headers: { Authorization: `Bearer ${token}` } }
       );
 
       if (res.data.EC === 0) {
@@ -194,12 +215,12 @@ const Booking = () => {
       }
     } catch (error) {
       console.log("Error booking:", error);
-      alert("Lỗi hệ thống, vui lòng thử lại sau.");
+      alert("Lỗi hệ thống hoặc phiên đăng nhập hết hạn.");
     }
     setIsProcessing(false);
   };
 
-  // --- RENDER SUCCESS ---
+  // --- RENDER UI ---
   if (isBooked) {
     return (
       <Container
@@ -211,23 +232,17 @@ const Booking = () => {
           style={{ maxWidth: "600px" }}
         >
           <div className="mb-4 text-success display-1">
-            <i className="fas fa-check-circle"></i>
+            <i className="bi bi-check-circle-fill"></i>
           </div>
           <h2 className="fw-bold mb-3">Đặt Lịch Thành Công!</h2>
           <p className="text-muted mb-4">
-            Cảm ơn <strong>{user?.fullName}</strong>. Chúng tôi đã ghi nhận lịch
-            hẹn của bạn. Vui lòng đến đúng giờ để được phục vụ tốt nhất.
+            Cảm ơn <strong>{user?.fullName}</strong>. Vui lòng đến đúng giờ.
           </p>
           <div className="d-grid gap-2 col-8 mx-auto">
             <Button variant="outline-primary" as={Link} to="/patient/history">
-              Xem lịch sử đặt lịch
+              Xem lịch sử
             </Button>
-            <Button
-              variant="link"
-              as={Link}
-              to="/"
-              className="text-decoration-none"
-            >
+            <Button variant="link" as={Link} to="/">
               Về trang chủ
             </Button>
           </div>
@@ -236,7 +251,6 @@ const Booking = () => {
     );
   }
 
-  // --- RENDER FORM ---
   return (
     <div
       style={{
@@ -258,8 +272,8 @@ const Booking = () => {
 
         <Form onSubmit={handleBookingSubmit}>
           <Row className="g-4">
-            {/* --- CỘT TRÁI: THÔNG TIN KHÁM --- */}
-            <Col lg={20}>
+            {/* CỘT TRÁI: THÔNG TIN */}
+            <Col lg={12}>
               <Card className="border-0 shadow-sm rounded-4 h-100">
                 <Card.Body className="p-4">
                   <h5 className="fw-bold mb-4 d-flex align-items-center">
@@ -294,7 +308,7 @@ const Booking = () => {
                       <option value="">-- Chọn Chuyên khoa --</option>
                       {specialties.map((s) => (
                         <option key={s.id} value={s.id}>
-                          {s.name}
+                          {s.nameSpecialty || s.name}
                         </option>
                       ))}
                     </Form.Select>
@@ -322,28 +336,28 @@ const Booking = () => {
                       <option value="">-- Chọn Bác sĩ --</option>
                       {filteredDoctors.map((d) => (
                         <option key={d.id} value={d.doctorId}>
-                          {d.User ? d.User.fullName : "Bác sĩ"} ({d.lever})
+                          {/* Lấy tên từ object user bên trong DoctorInfo */}
+                          {d.user ? d.user.fullName : "Bác sĩ"} ({d.lever})
                         </option>
                       ))}
                     </Form.Select>
                     {bookingData.specialtyId &&
                       filteredDoctors.length === 0 && (
                         <div className="text-danger mt-2 small">
-                          <i className="fas fa-exclamation-circle me-1"></i>Chưa
-                          có bác sĩ nào thuộc khoa này.
+                          <i className="bi bi-exclamation-circle me-1"></i> Chưa
+                          có bác sĩ thuộc chuyên khoa này.
                         </div>
                       )}
                   </Form.Group>
 
-                  {/* 3. Chọn Dịch vụ (Dạng Card) */}
+                  {/* 3. Chọn Dịch vụ */}
                   <Form.Group>
                     <Form.Label className="fw-semibold text-muted mb-3">
                       Dịch vụ mong muốn
                     </Form.Label>
-
                     {!bookingData.specialtyId ? (
                       <Alert variant="warning" className="small border-0">
-                        <i className="fas fa-arrow-up me-2"></i>Vui lòng chọn
+                        <i className="bi bi-arrow-up me-2"></i>Vui lòng chọn
                         chuyên khoa trước
                       </Alert>
                     ) : (
@@ -354,9 +368,12 @@ const Booking = () => {
                           paddingRight: "5px",
                         }}
                       >
+                        {/* Lọc dịch vụ theo chuyên khoa (nếu có trường specialtyId) */}
                         {services
                           .filter(
-                            (s) => s.specialtyId == bookingData.specialtyId
+                            (s) =>
+                              !s.specialtyId ||
+                              s.specialtyId == bookingData.specialtyId
                           )
                           .map((service) => {
                             const isSelected = bookingData.serviceIds.includes(
@@ -375,7 +392,6 @@ const Booking = () => {
                                     isSelected ? ACTIVE_SERVICE_BORDER : "#eee"
                                   }`,
                                   cursor: "pointer",
-                                  transition: "all 0.2s",
                                 }}
                               >
                                 <div>
@@ -387,7 +403,7 @@ const Booking = () => {
                                     {service.nameService}
                                   </div>
                                   <small className="text-muted">
-                                    {service.duration}
+                                    {service.duration} phút
                                   </small>
                                 </div>
                                 <div className="text-end">
@@ -396,23 +412,22 @@ const Booking = () => {
                                     text={isSelected ? "light" : "dark"}
                                     className="py-2 px-3 rounded-pill"
                                   >
-                                    {service.price.toLocaleString("vi-VN")} đ
+                                    {Number(service.price).toLocaleString(
+                                      "vi-VN"
+                                    )}{" "}
+                                    đ
                                   </Badge>
-                                  {isSelected && (
-                                    <div className="text-primary small mt-1">
-                                      <i className="fas fa-check-circle"></i>
-                                    </div>
-                                  )}
                                 </div>
                               </div>
                             );
                           })}
+
                         {services.filter(
                           (s) => s.specialtyId == bookingData.specialtyId
                         ).length === 0 && (
-                          <p className="text-muted text-center py-3">
-                            Chưa có dịch vụ cho khoa này.
-                          </p>
+                          <div className="text-center text-muted py-3">
+                            Chưa có dịch vụ nào cho khoa này.
+                          </div>
                         )}
                       </div>
                     )}
@@ -421,10 +436,9 @@ const Booking = () => {
               </Card>
             </Col>
 
-            {/* --- CỘT PHẢI: NGÀY GIỜ & THANH TOÁN --- */}
-            <Col lg={20}>
+            {/* CỘT PHẢI */}
+            <Col lg={12}>
               <div className="sticky-top" style={{ top: "100px", zIndex: 1 }}>
-                {/* 1. Chọn Ngày */}
                 <Card className="border-0 shadow-sm rounded-4 mb-4 overflow-hidden">
                   <div className="bg-primary p-3 text-white text-center">
                     <h6 className="m-0 fw-bold text-uppercase">
@@ -438,13 +452,12 @@ const Booking = () => {
                         setBookingData({ ...bookingData, selectedDate: date })
                       }
                       minDate={new Date()}
-                      inline // Hiển thị lịch luôn ra ngoài
+                      inline
                       disabled={!bookingData.doctorId}
                     />
                   </Card.Body>
                 </Card>
 
-                {/* 2. Chọn Giờ */}
                 <Card className="border-0 shadow-sm rounded-4 mb-4">
                   <Card.Body className="p-4">
                     <h6 className="fw-bold mb-3 text-muted">Khung giờ trống</h6>
@@ -463,7 +476,8 @@ const Booking = () => {
                               onClick={() => handleSlotClick(schedule)}
                               style={{ fontSize: "0.9rem" }}
                             >
-                              {schedule.timeStart}
+                              {schedule.timeStart.substring(0, 5)} -{" "}
+                              {schedule.timeEnd.substring(0, 5)}
                             </Button>
                           ))
                         ) : (
@@ -483,7 +497,6 @@ const Booking = () => {
                   </Card.Body>
                 </Card>
 
-                {/* 3. Tổng kết & Nút bấm */}
                 <Card className="border-0 shadow rounded-4 bg-white">
                   <Card.Body className="p-4">
                     <div className="d-flex justify-content-between align-items-center mb-3">
@@ -494,15 +507,16 @@ const Booking = () => {
                     </div>
                     <div className="d-flex justify-content-between align-items-center mb-4 small text-muted">
                       <span>
-                        <i className="far fa-calendar-alt me-2"></i>
+                        <i className="bi bi-calendar-event me-2"></i>
                         {moment(bookingData.selectedDate).format("DD/MM/YYYY")}
                       </span>
                       <span>
-                        <i className="far fa-clock me-2"></i>
-                        {bookingData.timeStart || "--:--"}
+                        <i className="bi bi-clock me-2"></i>
+                        {bookingData.timeStart
+                          ? `${bookingData.timeStart.substring(0, 5)}`
+                          : "--:--"}
                       </span>
                     </div>
-
                     <Button
                       onClick={handleBookingSubmit}
                       disabled={

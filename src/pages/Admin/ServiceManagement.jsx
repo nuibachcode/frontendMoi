@@ -10,18 +10,27 @@ import {
   Col,
   Badge,
   Spinner,
+  InputGroup,
+  Pagination,
 } from "react-bootstrap";
 import axios from "axios";
 
 const ServiceManagement = () => {
+  // --- DATA STATE ---
   const [services, setServices] = useState([]);
-  const [specialties, setSpecialties] = useState([]); // Danh sách chuyên khoa
+  const [specialties, setSpecialties] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
 
+  // --- FILTER & PAGINATION STATE ---
+  const [searchTerm, setSearchTerm] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [itemsPerPage] = useState(5);
+
+  // --- MODAL STATE ---
   const [showModal, setShowModal] = useState(false);
   const [currentService, setCurrentService] = useState({
     id: null,
-    nameService: "", // Chú ý tên trường khớp với Backend
+    nameService: "",
     price: "",
     duration: "",
     description: "",
@@ -33,7 +42,11 @@ const ServiceManagement = () => {
     fetchSpecialties();
   }, []);
 
-  // 1. Lấy danh sách Dịch vụ
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm]);
+
+  // --- API CALLS ---
   const fetchServices = async () => {
     setIsLoading(true);
     try {
@@ -42,23 +55,36 @@ const ServiceManagement = () => {
         setServices(res.data.DT);
       }
     } catch (error) {
-      console.log("Lỗi lấy dịch vụ:", error);
+      console.log("Lỗi:", error);
     }
     setIsLoading(false);
   };
 
-  // 2. Lấy danh sách Chuyên khoa
   const fetchSpecialties = async () => {
     try {
       const res = await axios.get("http://localhost:8080/api/specialties");
-      if (res.data.EC === 0) {
-        setSpecialties(res.data.DT);
-      }
+      if (res.data.EC === 0) setSpecialties(res.data.DT);
     } catch (error) {
-      console.log("Lỗi lấy chuyên khoa:", error);
+      console.log("Lỗi:", error);
     }
   };
 
+  // --- LOGIC XỬ LÝ DATA ---
+  const filteredServices = services.filter((item) =>
+    item.nameService.toLowerCase().includes(searchTerm.toLowerCase())
+  );
+
+  const indexOfLastItem = currentPage * itemsPerPage;
+  const indexOfFirstItem = indexOfLastItem - itemsPerPage;
+  const currentItems = filteredServices.slice(
+    indexOfFirstItem,
+    indexOfLastItem
+  );
+  const totalPages = Math.ceil(filteredServices.length / itemsPerPage);
+
+  const handlePageChange = (pageNumber) => setCurrentPage(pageNumber);
+
+  // --- HANDLERS ---
   const handleClose = () => {
     setShowModal(false);
     setCurrentService({
@@ -72,18 +98,19 @@ const ServiceManagement = () => {
   };
 
   const handleShow = (service = null) => {
+    // Logic này vẫn giữ để dùng cho nút "Thêm Dịch vụ"
     if (service) {
-      // Chế độ Sửa
       setCurrentService({
         id: service.id,
-        nameService: service.nameService,
-        price: service.price,
-        duration: service.duration,
-        description: service.description,
-        specialtyId: service.specialtyId,
+        nameService: service.nameService || "",
+        price: service.price || "",
+        duration: service.duration || "",
+        description: service.description || "",
+        specialtyId: service.Specialty
+          ? service.Specialty.id
+          : service.specialtyId || "",
       });
     } else {
-      // Chế độ Thêm mới (Reset form)
       setCurrentService({
         id: null,
         nameService: "",
@@ -96,11 +123,9 @@ const ServiceManagement = () => {
     setShowModal(true);
   };
 
-  // 3. Xử lý Submit (Thêm / Sửa)
   const handleSubmit = async (e) => {
     e.preventDefault();
     const token = localStorage.getItem("token");
-
     try {
       let res;
       const payload = {
@@ -112,16 +137,12 @@ const ServiceManagement = () => {
       };
 
       if (currentService.id) {
-        // UPDATE
         res = await axios.put(
           `http://localhost:8080/api/services/${currentService.id}`,
           payload,
-          {
-            headers: { Authorization: `Bearer ${token}` },
-          }
+          { headers: { Authorization: `Bearer ${token}` } }
         );
       } else {
-        // CREATE
         res = await axios.post("http://localhost:8080/api/services", payload, {
           headers: { Authorization: `Bearer ${token}` },
         });
@@ -131,7 +152,7 @@ const ServiceManagement = () => {
         alert(
           currentService.id ? "Cập nhật thành công!" : "Thêm mới thành công!"
         );
-        fetchServices(); // Reload danh sách
+        fetchServices();
         handleClose();
       } else {
         alert(res.data.EM);
@@ -141,137 +162,163 @@ const ServiceManagement = () => {
     }
   };
 
-  // 4. Xử lý Xóa
-  const handleDelete = async (id) => {
-    if (!window.confirm("Xác nhận xóa dịch vụ này?")) return;
-
-    try {
-      const token = localStorage.getItem("token");
-      const res = await axios.delete(
-        `http://localhost:8080/api/services/${id}`,
-        {
-          headers: { Authorization: `Bearer ${token}` },
-        }
-      );
-
-      if (res.data.EC === 0) {
-        alert("Xóa thành công!");
-        fetchServices();
-      } else {
-        alert(res.data.EM);
-      }
-    } catch (error) {
-      alert("Lỗi khi xóa");
-    }
-  };
-
+  // --- RENDER UI ---
   return (
-    <Container fluid className="py-4">
-      <div className="d-flex justify-content-between align-items-center mb-4">
-        <h3 className="text-primary fw-bold m-0">
-          <i className="bi bi-hdd-stack-fill me-2"></i>Quản lý Dịch vụ Khám
-        </h3>
-        <Button variant="success" onClick={() => handleShow()}>
-          <i className="bi bi-plus-circle me-2"></i> Thêm Dịch vụ mới
-        </Button>
-      </div>
-
-      <Card className="shadow-sm border-0">
-        <Card.Body className="p-0">
-          {isLoading ? (
-            <div className="text-center p-5">
-              <Spinner animation="border" />
+    <Container fluid className="py-4 bg-white min-vh-100">
+      {/* Header & Filter Section */}
+      <Card className="shadow-sm border-0 mb-4 rounded-4">
+        <Card.Body>
+          <div className="d-flex flex-column flex-md-row justify-content-between align-items-center mb-4">
+            <div>
+              <h3 className="text-primary fw-bold m-0">
+                <i className="bi bi-hdd-stack-fill me-2"></i>Quản lý Dịch vụ
+              </h3>
+              <p className="text-muted m-0">
+                Quản lý danh sách và thông tin dịch vụ khám bệnh
+              </p>
             </div>
-          ) : (
-            <Table hover responsive className="align-middle m-0">
-              <thead className="bg-light">
-                <tr>
-                  <th className="ps-4">ID</th>
-                  <th>Tên Dịch vụ</th>
-                  <th>Chuyên khoa</th>
-                  <th>Giá (VNĐ)</th>
-                  <th>Thời lượng</th>
-                  <th>Mô tả</th>
-                  <th className="text-center">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody>
-                {services.length > 0 ? (
-                  services.map((service) => (
-                    <tr key={service.id}>
-                      <td className="ps-4">#{service.id}</td>
-                      <td className="fw-bold text-primary">
-                        {service.nameService}
-                      </td>
-                      <td>
-                        {service.Specialty ? (
-                          <Badge bg="info" text="dark">
-                            {service.Specialty.nameSpecialty}
+            <Button
+              variant="primary"
+              className="px-4 fw-bold shadow-sm mt-3 mt-md-0"
+              onClick={() => handleShow()}
+            >
+              <i className="bi bi-plus-lg me-2"></i> Thêm Dịch vụ
+            </Button>
+          </div>
+
+          <Row className="g-3">
+            <Col md={12}>
+              <InputGroup>
+                <InputGroup.Text className="bg-white border-end-0">
+                  <i className="bi bi-search text-muted"></i>
+                </InputGroup.Text>
+                <Form.Control
+                  placeholder="Tìm kiếm theo tên dịch vụ..."
+                  className="border-start-0"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                />
+              </InputGroup>
+            </Col>
+          </Row>
+        </Card.Body>
+      </Card>
+
+      {/* Table Section */}
+      <Card className="shadow border-0 rounded-4 overflow-hidden">
+        <Card.Body
+          className="p-0 d-flex flex-column justify-content-between"
+          style={{ minHeight: "550px" }}
+        >
+          <div>
+            {isLoading ? (
+              <div className="text-center p-5">
+                <Spinner animation="border" variant="primary" />
+              </div>
+            ) : (
+              <Table hover responsive className="align-middle m-0">
+                {/* HEAD: Đã xóa cột Giá và Thao tác */}
+                <thead className="bg-white text-dark border-bottom">
+                  <tr>
+                    <th className="ps-4 py-3">#</th>
+                    <th>Tên Dịch vụ</th>
+                    <th>Chuyên khoa</th>
+                    <th>Thời lượng</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {currentItems.length > 0 ? (
+                    currentItems.map((service, index) => (
+                      <tr key={service.id} style={{ height: "70px" }}>
+                        <td className="ps-4 fw-bold text-muted">
+                          #{service.id}
+                        </td>
+                        <td>
+                          <span className="fw-bold text-dark">
+                            {service.nameService}
+                          </span>
+                          {/* Đã XÓA phần mô tả (description) ở đây theo yêu cầu */}
+                        </td>
+                        <td>
+                          {service.Specialty ? (
+                            <Badge
+                              bg="info"
+                              className="text-dark bg-opacity-25 border border-info"
+                            >
+                              {service.Specialty.nameSpecialty}
+                            </Badge>
+                          ) : (
+                            <span className="text-muted small">--</span>
+                          )}
+                        </td>
+                        {/* Đã XÓA cột Giá (Price) */}
+                        <td>
+                          <Badge bg="light" text="dark" className="border">
+                            {service.duration} phút
                           </Badge>
-                        ) : (
-                          <span className="text-muted small">Chưa gán</span>
-                        )}
-                      </td>
-                      <td className="fw-bold text-success">
-                        {Number(service.price).toLocaleString("vi-VN")} đ
-                      </td>
-                      <td>{service.duration} phút</td>
-                      <td>
-                        <span
-                          className="d-inline-block text-truncate"
-                          style={{ maxWidth: "150px" }}
-                          title={service.description}
-                        >
-                          {service.description}
-                        </span>
-                      </td>
-                      <td className="text-center">
-                        <Button
-                          variant="light"
-                          size="sm"
-                          className="me-2 text-primary border-primary"
-                          onClick={() => handleShow(service)}
-                        >
-                          <i className="bi bi-pencil-square"></i>
-                        </Button>
-                        <Button
-                          variant="light"
-                          size="sm"
-                          className="text-danger border-danger"
-                          onClick={() => handleDelete(service.id)}
-                        >
-                          <i className="bi bi-trash"></i>
-                        </Button>
+                        </td>
+                        {/* Đã XÓA cột Thao tác (Action) */}
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td colSpan="4" className="text-center py-5 text-muted">
+                        Không tìm thấy dữ liệu phù hợp
                       </td>
                     </tr>
-                  ))
-                ) : (
-                  <tr>
-                    <td colSpan="7" className="text-center py-4">
-                      Chưa có dữ liệu
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </Table>
+                  )}
+                </tbody>
+              </Table>
+            )}
+          </div>
+
+          {/* Pagination Controls */}
+          {totalPages > 1 && (
+            <div className="d-flex justify-content-center p-3 border-top">
+              <Pagination className="m-0">
+                <Pagination.Prev
+                  onClick={() => handlePageChange(currentPage - 1)}
+                  disabled={currentPage === 1}
+                />
+                {[...Array(totalPages)].map((_, i) => (
+                  <Pagination.Item
+                    key={i + 1}
+                    active={i + 1 === currentPage}
+                    onClick={() => handlePageChange(i + 1)}
+                  >
+                    {i + 1}
+                  </Pagination.Item>
+                ))}
+                <Pagination.Next
+                  onClick={() => handlePageChange(currentPage + 1)}
+                  disabled={currentPage === totalPages}
+                />
+              </Pagination>
+            </div>
           )}
         </Card.Body>
       </Card>
 
-      {/* Modal Sửa/Thêm */}
-      <Modal show={showModal} onHide={handleClose} size="lg" centered>
+      {/* Modal vẫn giữ nguyên để chức năng THÊM MỚI hoạt động */}
+      <Modal
+        show={showModal}
+        onHide={handleClose}
+        size="lg"
+        centered
+        backdrop="static"
+      >
         <Modal.Header closeButton className="bg-primary text-white">
-          <Modal.Title className="fw-bold">
+          <Modal.Title>
             {currentService.id ? "Cập nhật Dịch vụ" : "Thêm Dịch vụ mới"}
           </Modal.Title>
         </Modal.Header>
-        <Form onSubmit={handleSubmit}>
-          <Modal.Body className="p-4">
+        <Modal.Body className="p-4">
+          <Form onSubmit={handleSubmit}>
             <Row className="g-3">
               <Col md={12}>
                 <Form.Group>
-                  <Form.Label className="fw-semibold">
-                    Tên Dịch vụ <span className="text-danger">*</span>
+                  <Form.Label>
+                    Tên dịch vụ <span className="text-danger">*</span>
                   </Form.Label>
                   <Form.Control
                     type="text"
@@ -283,13 +330,12 @@ const ServiceManagement = () => {
                       })
                     }
                     required
-                    placeholder="VD: Cạo vôi răng"
                   />
                 </Form.Group>
               </Col>
               <Col md={6}>
                 <Form.Group>
-                  <Form.Label className="fw-semibold">
+                  <Form.Label>
                     Giá (VNĐ) <span className="text-danger">*</span>
                   </Form.Label>
                   <Form.Control
@@ -302,17 +348,17 @@ const ServiceManagement = () => {
                       })
                     }
                     required
-                    min="0"
                   />
                 </Form.Group>
               </Col>
               <Col md={6}>
                 <Form.Group>
-                  <Form.Label className="fw-semibold">
+                  <Form.Label>
                     Thời lượng (phút) <span className="text-danger">*</span>
                   </Form.Label>
                   <Form.Control
                     type="number"
+                    step="15"
                     value={currentService.duration}
                     onChange={(e) =>
                       setCurrentService({
@@ -321,16 +367,12 @@ const ServiceManagement = () => {
                       })
                     }
                     required
-                    min="15"
-                    step="15"
                   />
                 </Form.Group>
               </Col>
               <Col md={12}>
                 <Form.Group>
-                  <Form.Label className="fw-semibold">
-                    Chuyên khoa <span className="text-danger">*</span>
-                  </Form.Label>
+                  <Form.Label>Chuyên khoa</Form.Label>
                   <Form.Select
                     value={currentService.specialtyId}
                     onChange={(e) =>
@@ -341,10 +383,10 @@ const ServiceManagement = () => {
                     }
                     required
                   >
-                    <option value="">--- Chọn Chuyên khoa ---</option>
-                    {specialties.map((spec) => (
-                      <option key={spec.id} value={spec.id}>
-                        {spec.nameSpecialty}
+                    <option value="">-- Chọn chuyên khoa --</option>
+                    {specialties.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.nameSpecialty}
                       </option>
                     ))}
                   </Form.Select>
@@ -352,9 +394,7 @@ const ServiceManagement = () => {
               </Col>
               <Col md={12}>
                 <Form.Group>
-                  <Form.Label className="fw-semibold">
-                    Mô tả chi tiết
-                  </Form.Label>
+                  <Form.Label>Mô tả</Form.Label>
                   <Form.Control
                     as="textarea"
                     rows={3}
@@ -369,16 +409,16 @@ const ServiceManagement = () => {
                 </Form.Group>
               </Col>
             </Row>
-          </Modal.Body>
-          <Modal.Footer>
-            <Button variant="secondary" onClick={handleClose}>
-              Hủy bỏ
-            </Button>
-            <Button variant="primary" type="submit" className="fw-bold">
-              {currentService.id ? "Lưu Thay Đổi" : "Tạo Mới"}
-            </Button>
-          </Modal.Footer>
-        </Form>
+            <div className="d-flex justify-content-end mt-4 gap-2">
+              <Button variant="secondary" onClick={handleClose}>
+                Đóng
+              </Button>
+              <Button variant="primary" type="submit">
+                Lưu thay đổi
+              </Button>
+            </div>
+          </Form>
+        </Modal.Body>
       </Modal>
     </Container>
   );

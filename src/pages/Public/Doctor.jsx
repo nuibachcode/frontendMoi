@@ -14,7 +14,7 @@ const Doctor = () => {
 
   const fetchDoctors = async () => {
     try {
-      let res = await axios.get("http://localhost:8081/api/doctor-info");
+      let res = await axios.get("http://localhost:8080/api/users/doctor-info");
 
       if (res && res.data && res.data.EC === 0) {
         const rawData = res.data.DT;

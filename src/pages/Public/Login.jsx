@@ -27,10 +27,13 @@ const LoginPage = () => {
       setIsLoading(true);
 
       // Gọi API
-      const response = await axios.post("http://localhost:8081/api/login", {
-        account: account,
-        password: password,
-      });
+      const response = await axios.post(
+        "http://localhost:8080/api/users/login",
+        {
+          account: account,
+          password: password,
+        }
+      );
 
       const data = response.data;
 

@@ -10,17 +10,20 @@ import {
   Col,
   Modal,
   Spinner,
-  OverlayTrigger,
-  Tooltip,
+  Pagination, // <--- 1. Import thêm Pagination
 } from "react-bootstrap";
 import axios from "axios";
 
 const DoctorManagementPage = () => {
   // --- STATE ---
   const [doctors, setDoctors] = useState([]);
-  const [specialties, setSpecialties] = useState([]); // List chuyên khoa cho dropdown
+  const [specialties, setSpecialties] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
+
+  // --- PAGINATION STATE ---
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 10; // <--- 2. Cố định 10 người / trang
 
   // Modal State
   const [showModal, setShowModal] = useState(false);
@@ -41,24 +44,25 @@ const DoctorManagementPage = () => {
     fetchSpecialties();
   }, []);
 
+  // Reset về trang 1 khi tìm kiếm để tránh lỗi đang ở trang 2 mà kết quả tìm kiếm chỉ có 1 trang
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm]);
+
   // 1. Lấy danh sách Bác sĩ
   const fetchDoctors = async () => {
     setIsLoading(true);
     try {
       const token = localStorage.getItem("token");
-      const res = await axios.get("http://localhost:8081/api/admin/doctors", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.data.EC === 0) {
-        const uniqueDoctors = [];
-        const map = new Map();
-        for (const item of res.data.DT) {
-          if (!map.has(item.id)) {
-            map.set(item.id, true);
-            uniqueDoctors.push(item);
-          }
+      const res = await axios.get(
+        "http://localhost:8080/api/users/doctor-info",
+        {
+          headers: { Authorization: `Bearer ${token}` },
         }
-        setDoctors(uniqueDoctors);
+      );
+
+      if (res.data && res.data.EC === 0) {
+        setDoctors(res.data.DT);
       }
     } catch (error) {
       console.log("Lỗi lấy ds bác sĩ:", error);
@@ -66,11 +70,13 @@ const DoctorManagementPage = () => {
     setIsLoading(false);
   };
 
-  // 2. Lấy danh sách Chuyên khoa (để nạp vào Form thêm mới)
+  // 2. Lấy danh sách Chuyên khoa
   const fetchSpecialties = async () => {
     try {
-      const res = await axios.get("http://localhost:8081/api/specialties");
-      if (res.data.EC === 0) setSpecialties(res.data.DT);
+      const res = await axios.get("http://localhost:8080/api/specialties");
+      if (res.data && res.data.EC === 0) {
+        setSpecialties(res.data.DT);
+      }
     } catch (error) {
       console.log(error);
     }
@@ -78,15 +84,27 @@ const DoctorManagementPage = () => {
 
   // --- HANDLERS ---
 
-  // Xử lý Search (Client-side filtering)
-  const filteredDoctors = doctors.filter((doc) => {
+  // Xử lý Search
+  const filteredDoctors = doctors.filter((item) => {
     const searchLower = searchTerm.toLowerCase();
+    const docInfo = item.doctor || {};
+
     return (
-      doc.fullName.toLowerCase().includes(searchLower) ||
-      doc.email.toLowerCase().includes(searchLower) ||
-      (doc.phone && doc.phone.includes(searchTerm))
+      (docInfo.fullName &&
+        docInfo.fullName.toLowerCase().includes(searchLower)) ||
+      (docInfo.email && docInfo.email.toLowerCase().includes(searchLower)) ||
+      (docInfo.phone && docInfo.phone.includes(searchTerm))
     );
   });
+
+  // --- LOGIC PHÂN TRANG (Cắt mảng) ---
+  const indexOfLastItem = currentPage * itemsPerPage;
+  const indexOfFirstItem = indexOfLastItem - itemsPerPage;
+  const currentDoctors = filteredDoctors.slice(
+    indexOfFirstItem,
+    indexOfLastItem
+  );
+  const totalPages = Math.ceil(filteredDoctors.length / itemsPerPage);
 
   // Reset Form
   const resetForm = () => {
@@ -102,29 +120,28 @@ const DoctorManagementPage = () => {
     setIsEditing(false);
   };
 
-  // Mở Modal Thêm
   const handleShowAdd = () => {
     resetForm();
     setShowModal(true);
   };
 
-  // Mở Modal Sửa (Fill data vào form)
-
-  // Xử lý Submit Form (Tạo mới / Cập nhật)
+  // Xử lý Submit Form
   const handleSave = async (e) => {
     e.preventDefault();
     const token = localStorage.getItem("token");
 
+    if (!formData.email || !formData.fullName) {
+      alert("Vui lòng điền đầy đủ Email và Họ tên!");
+      return;
+    }
+
     try {
       let res;
       if (isEditing) {
-        // TODO: Gọi API Update Doctor (nếu bạn đã viết API admin update user)
         alert("Chức năng cập nhật đang phát triển ở Backend!");
-        // res = await axios.put(...)
       } else {
-        // Gọi API Tạo mới
         res = await axios.post(
-          "http://localhost:8081/api/admin/doctors",
+          "http://localhost:8080/api/users/doctor-info",
           formData,
           {
             headers: { Authorization: `Bearer ${token}` },
@@ -135,20 +152,28 @@ const DoctorManagementPage = () => {
       if (res && res.data.EC === 0) {
         alert(isEditing ? "Cập nhật thành công!" : "Thêm bác sĩ thành công!");
         setShowModal(false);
-        fetchDoctors(); // Reload lại danh sách
+        fetchDoctors();
       } else if (res) {
-        alert(res.data.EM);
+        alert(res.data.EM || "Có lỗi xảy ra");
       }
     } catch (error) {
       console.log("Lỗi save:", error);
-      alert("Lỗi hệ thống");
+      alert("Lỗi hệ thống khi lưu dữ liệu");
     }
   };
 
   // --- UI COMPONENTS ---
-
-  // Avatar chữ cái đầu (cho đẹp)
-  const AvatarCircle = ({ name }) => {
+  const AvatarCircle = ({ name, avatarUrl }) => {
+    if (avatarUrl) {
+      return (
+        <img
+          src={avatarUrl}
+          alt={name}
+          className="rounded-circle me-3 shadow-sm"
+          style={{ width: "45px", height: "45px", objectFit: "cover" }}
+        />
+      );
+    }
     const firstLetter = name ? name.charAt(0).toUpperCase() : "D";
     return (
       <div
@@ -156,6 +181,50 @@ const DoctorManagementPage = () => {
         style={{ width: "45px", height: "45px", fontSize: "1.2rem" }}
       >
         {firstLetter}
+      </div>
+    );
+  };
+
+  // Component render phân trang
+  const renderPagination = () => {
+    if (totalPages <= 1) return null;
+
+    let items = [];
+    for (let number = 1; number <= totalPages; number++) {
+      items.push(
+        <Pagination.Item
+          key={number}
+          active={number === currentPage}
+          onClick={() => setCurrentPage(number)}
+        >
+          {number}
+        </Pagination.Item>
+      );
+    }
+
+    return (
+      <div className="d-flex justify-content-center mt-3 pt-3 border-top">
+        <Pagination>
+          <Pagination.First
+            onClick={() => setCurrentPage(1)}
+            disabled={currentPage === 1}
+          />
+          <Pagination.Prev
+            onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
+            disabled={currentPage === 1}
+          />
+          {items}
+          <Pagination.Next
+            onClick={() =>
+              setCurrentPage((prev) => Math.min(prev + 1, totalPages))
+            }
+            disabled={currentPage === totalPages}
+          />
+          <Pagination.Last
+            onClick={() => setCurrentPage(totalPages)}
+            disabled={currentPage === totalPages}
+          />
+        </Pagination>
       </div>
     );
   };
@@ -200,93 +269,132 @@ const DoctorManagementPage = () => {
 
       {/* Table List */}
       <Card className="border-0 shadow-sm">
-        <Card.Body className="p-0">
-          {isLoading ? (
-            <div className="text-center p-5">
-              <Spinner animation="border" variant="primary" />
-            </div>
-          ) : (
-            <Table hover responsive className="align-middle m-0">
-              <thead className="bg-light text-secondary">
-                <tr>
-                  <th className="ps-4 py-3">Bác sĩ</th>
-                  <th>Chuyên khoa</th>
-                  <th>Liên hệ</th>
-                  <th>Địa chỉ</th>
-                  <th>Trạng thái</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredDoctors.length > 0 ? (
-                  filteredDoctors.map((doc) => (
-                    <tr key={doc.id}>
-                      <td className="ps-4">
-                        <div className="d-flex align-items-center">
-                          <AvatarCircle name={doc.fullName} />
-                          <div>
-                            <div className="fw-bold text-dark">
-                              {doc.fullName}
+        {/* CỐ ĐỊNH CHIỀU CAO: 
+            minHeight: '800px' -> Đảm bảo khung luôn cao bằng khoảng 10 dòng
+            d-flex flex-column justify-content-between -> Đẩy pagination xuống đáy
+        */}
+        <Card.Body
+          className="p-0 d-flex flex-column justify-content-between"
+          style={{ minHeight: "800px" }}
+        >
+          <div>
+            {isLoading ? (
+              <div className="text-center p-5">
+                <Spinner animation="border" variant="primary" />
+              </div>
+            ) : (
+              <Table hover responsive className="align-middle m-0">
+                <thead className="bg-light text-secondary">
+                  <tr>
+                    <th className="ps-4 py-3">Bác sĩ</th>
+                    <th>Chuyên khoa</th>
+                    <th>Học vị & Bio</th>
+                    <th>Liên hệ</th>
+                    <th>Địa chỉ</th>
+                    <th>Trạng thái</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {/* Render currentDoctors thay vì filteredDoctors */}
+                  {currentDoctors.length > 0 ? (
+                    currentDoctors.map((item) => {
+                      const docInfo = item.doctor || {};
+                      const specialtyInfo = item.specialty || {};
+
+                      return (
+                        <tr key={item.id} style={{ height: "75px" }}>
+                          {" "}
+                          {/* Cố định chiều cao dòng nếu muốn đều tăm tắp */}
+                          <td className="ps-4">
+                            <div className="d-flex align-items-center">
+                              <AvatarCircle
+                                name={docInfo.fullName}
+                                avatarUrl={item.avatar}
+                              />
+                              <div>
+                                <div className="fw-bold text-dark">
+                                  {docInfo.fullName || "Chưa cập nhật tên"}
+                                </div>
+                                <small className="text-muted">
+                                  {docInfo.email}
+                                </small>
+                              </div>
                             </div>
-                            <small className="text-muted">{doc.email}</small>
-                          </div>
-                        </div>
-                      </td>
-                      <td>
-                        {doc.DoctorInfo && doc.DoctorInfo.Specialty ? (
-                          <Badge
-                            bg="info"
-                            text="dark"
-                            className="px-3 py-2 rounded-pill"
-                          >
-                            {doc.DoctorInfo.Specialty.nameSpecialty}
-                          </Badge>
-                        ) : (
-                          <span className="text-muted fst-italic small">
-                            Chưa cập nhật
-                          </span>
-                        )}
-                      </td>
-                      <td>
-                        {doc.phone ? (
-                          <span className="fw-semibold">{doc.phone}</span>
-                        ) : (
-                          <span className="text-muted">--</span>
-                        )}
-                      </td>
-                      <td>
-                        <span
-                          className="text-muted small d-inline-block text-truncate"
-                          style={{ maxWidth: "150px" }}
-                          title={doc.address}
-                        >
-                          {doc.address || "--"}
-                        </span>
-                      </td>
-                      <td>
-                        {/* Giả sử có trường isActive, nếu không có thì mặc định Active */}
-                        <Badge
-                          bg={doc.isActive === false ? "secondary" : "success"}
-                          className="dot-badge"
-                        >
-                          {doc.isActive === false ? "Đã khóa" : "Hoạt động"}
-                        </Badge>
+                          </td>
+                          <td>
+                            {specialtyInfo.nameSpecialty ? (
+                              <Badge
+                                bg="info"
+                                text="dark"
+                                className="px-3 py-2 rounded-pill"
+                              >
+                                {specialtyInfo.nameSpecialty}
+                              </Badge>
+                            ) : (
+                              <span className="text-muted fst-italic small">
+                                Chưa cập nhật
+                              </span>
+                            )}
+                          </td>
+                          <td>
+                            <div
+                              className="fw-semibold text-primary"
+                              style={{ fontSize: "0.9rem" }}
+                            >
+                              {item.lever || "Bác sĩ"}
+                            </div>
+                            <div
+                              className="text-muted small d-inline-block text-truncate"
+                              style={{ maxWidth: "200px" }}
+                              title={item.bio}
+                            >
+                              {item.bio || "--"}
+                            </div>
+                          </td>
+                          <td>
+                            {docInfo.phone ? (
+                              <span className="fw-semibold">
+                                {docInfo.phone}
+                              </span>
+                            ) : (
+                              <span className="text-muted">--</span>
+                            )}
+                          </td>
+                          <td>
+                            <span
+                              className="text-muted small d-inline-block text-truncate"
+                              style={{ maxWidth: "150px" }}
+                              title={docInfo.address}
+                            >
+                              {docInfo.address || "--"}
+                            </span>
+                          </td>
+                          <td>
+                            <Badge bg="success" className="dot-badge">
+                              Hoạt động
+                            </Badge>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  ) : (
+                    <tr>
+                      <td colSpan="6" className="text-center py-5 text-muted">
+                        Không tìm thấy bác sĩ nào.
                       </td>
                     </tr>
-                  ))
-                ) : (
-                  <tr>
-                    <td colSpan="6" className="text-center py-5 text-muted">
-                      Không tìm thấy bác sĩ nào.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </Table>
-          )}
+                  )}
+                </tbody>
+              </Table>
+            )}
+          </div>
+
+          {/* Render Pagination ở dưới cùng */}
+          <div className="pb-3">{renderPagination()}</div>
         </Card.Body>
       </Card>
 
-      {/* --- MODAL THÊM / SỬA --- */}
+      {/* --- MODAL (Giữ nguyên) --- */}
       <Modal
         show={showModal}
         onHide={() => setShowModal(false)}
@@ -330,7 +438,7 @@ const DoctorManagementPage = () => {
                     onChange={(e) =>
                       setFormData({ ...formData, email: e.target.value })
                     }
-                    disabled={isEditing} // Không cho sửa email khi edit
+                    disabled={isEditing}
                   />
                 </Form.Group>
               </Col>

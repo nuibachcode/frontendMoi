@@ -17,7 +17,7 @@ export default function TeamAndTestimonials() {
   const fetchDoctors = async () => {
     try {
       // Thay cổng 8080 bằng cổng backend thực tế của bạn
-      let res = await axios.get("http://localhost:8081/api/doctor-info");
+      let res = await axios.get("http://localhost:8080/api/users/doctor-info");
       if (res && res.data && res.data.EC === 0) {
         setDoctors(res.data.DT);
       }

@@ -9,6 +9,7 @@ import {
   Spinner,
   Tabs,
   Tab,
+  Pagination, // <--- 1. Import Pagination
 } from "react-bootstrap";
 import axios from "axios";
 
@@ -22,17 +23,27 @@ const UserManagement = () => {
   const [users, setUsers] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
-  const [key, setKey] = useState("all"); // State quản lý Tab đang chọn
+  const [key, setKey] = useState("all");
+
+  // --- 2. State cho phân trang ---
+  const [currentPage, setCurrentPage] = useState(1);
+  const [itemsPerPage] = useState(5); // Số lượng user hiển thị trên 1 trang (bạn có thể sửa thành 10)
 
   useEffect(() => {
     fetchUsers();
   }, []);
 
+  // Reset về trang 1 mỗi khi chuyển Tab để tránh lỗi đang ở trang 2 mà tab mới chỉ có 1 trang
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [key]);
+
   const fetchUsers = async () => {
     setIsLoading(true);
     try {
       const token = localStorage.getItem("token");
-      const res = await axios.get("http://localhost:8081/api/users", {
+      // Lưu ý: Đây là API giả định, bạn giữ nguyên API của bạn
+      const res = await axios.get("http://localhost:8080/api/users", {
         headers: { Authorization: `Bearer ${token}` },
       });
 
@@ -49,7 +60,7 @@ const UserManagement = () => {
     try {
       const token = localStorage.getItem("token");
       const res = await axios.put(
-        `http://localhost:8081/api/users/${userId}/role`,
+        `http://localhost:8080/api/users/${userId}/role`,
         { roleId: newRoleId },
         { headers: { Authorization: `Bearer ${token}` } }
       );
@@ -73,7 +84,7 @@ const UserManagement = () => {
     try {
       const token = localStorage.getItem("token");
       const res = await axios.delete(
-        `http://localhost:8081/api/users/${userId}`,
+        `http://localhost:8080/api/users/${userId}`,
         { headers: { Authorization: `Bearer ${token}` } }
       );
 
@@ -88,7 +99,7 @@ const UserManagement = () => {
     }
   };
 
-  // --- Component Bảng User ---
+  // --- 3. Component Bảng User (Giữ nguyên logic hiển thị) ---
   const UserTable = ({ data }) => (
     <Table hover responsive className="align-middle mb-0">
       <thead className="bg-light">
@@ -170,6 +181,82 @@ const UserManagement = () => {
     </Table>
   );
 
+  // --- 4. Hàm xử lý logic Phân trang & Render nội dung ---
+  const renderPaginatedContent = (filterRole = null) => {
+    // Bước 1: Lọc dữ liệu theo Role (nếu có)
+    let filteredData = users;
+    if (filterRole) {
+      filteredData = users.filter((u) => u.roleId === filterRole);
+    }
+
+    // Bước 2: Tính toán chỉ số đầu/cuối
+    const indexOfLastItem = currentPage * itemsPerPage;
+    const indexOfFirstItem = indexOfLastItem - itemsPerPage;
+
+    // Bước 3: Cắt mảng dữ liệu để lấy ra các item cho trang hiện tại
+    const currentItems = filteredData.slice(indexOfFirstItem, indexOfLastItem);
+
+    // Bước 4: Tính tổng số trang
+    const totalPages = Math.ceil(filteredData.length / itemsPerPage);
+
+    // Bước 5: Tạo danh sách các nút bấm trang (Pagination Items)
+    let items = [];
+    for (let number = 1; number <= totalPages; number++) {
+      items.push(
+        <Pagination.Item
+          key={number}
+          active={number === currentPage}
+          onClick={() => setCurrentPage(number)}
+        >
+          {number}
+        </Pagination.Item>
+      );
+    }
+
+    return (
+      <>
+        {/* Render bảng với dữ liệu đã cắt (currentItems) */}
+        <UserTable data={currentItems} />
+
+        {/* Render thanh phân trang nếu dữ liệu nhiều hơn 1 trang */}
+        {totalPages > 1 && (
+          <div className="d-flex justify-content-center mt-3">
+            <Pagination>
+              <Pagination.First
+                onClick={() => setCurrentPage(1)}
+                disabled={currentPage === 1}
+              />
+              <Pagination.Prev
+                onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
+                disabled={currentPage === 1}
+              />
+              {items}
+              <Pagination.Next
+                onClick={() =>
+                  setCurrentPage((prev) => Math.min(prev + 1, totalPages))
+                }
+                disabled={currentPage === totalPages}
+              />
+              <Pagination.Last
+                onClick={() => setCurrentPage(totalPages)}
+                disabled={currentPage === totalPages}
+              />
+            </Pagination>
+          </div>
+        )}
+
+        {/* Hiển thị thông tin footer nhỏ */}
+        <div
+          className="text-center text-muted mt-2"
+          style={{ fontSize: "0.85rem" }}
+        >
+          Hiển thị {currentItems.length} trên tổng số {filteredData.length} kết
+          quả
+        </div>
+      </>
+    );
+  };
+
   return (
     <Container fluid className="py-4">
       <h3 className="text-primary fw-bold mb-4">
@@ -190,29 +277,32 @@ const UserManagement = () => {
               className="mb-3"
             >
               <Tab eventKey="all" title={`Tất cả (${users.length})`}>
-                <UserTable data={users} />
+                {renderPaginatedContent(null)}
               </Tab>
+
               <Tab
                 eventKey="admin"
                 title={`Quản trị viên (${
                   users.filter((u) => u.roleId === 1).length
                 })`}
               >
-                <UserTable data={users.filter((u) => u.roleId === 1)} />
+                {renderPaginatedContent(1)}
               </Tab>
+
               <Tab
                 eventKey="doctor"
                 title={`Bác sĩ (${users.filter((u) => u.roleId === 2).length})`}
               >
-                <UserTable data={users.filter((u) => u.roleId === 2)} />
+                {renderPaginatedContent(2)}
               </Tab>
+
               <Tab
                 eventKey="patient"
                 title={`Bệnh nhân (${
                   users.filter((u) => u.roleId === 3).length
                 })`}
               >
-                <UserTable data={users.filter((u) => u.roleId === 3)} />
+                {renderPaginatedContent(3)}
               </Tab>
             </Tabs>
           )}

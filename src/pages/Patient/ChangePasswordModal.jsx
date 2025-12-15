@@ -65,7 +65,7 @@ const ChangePasswordModal = ({ show, onHide }) => {
       // 3. GỌI API THẬT
       // Gửi field "password" để khớp với logic mình vừa sửa ở userServices.js
       const res = await axios.put(
-        `http://localhost:8081/api/users/${user.id}`,
+        `http://localhost:8080/api/users/${user.id}`,
         { password: newPassword },
         { headers: { Authorization: `Bearer ${token}` } }
       );

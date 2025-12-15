@@ -54,7 +54,7 @@ const Register = () => {
       // -- Gọi API --
       // URL dựa trên file api.js: router.post("/users", createNewUser);
       const response = await axios.post(
-        "http://localhost:8081/api/users",
+        "http://localhost:8080/api/users",
         dataToSend
       );
 

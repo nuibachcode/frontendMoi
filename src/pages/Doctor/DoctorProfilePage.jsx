@@ -31,8 +31,8 @@ const DoctorProfilePage = () => {
 
       // Gọi song song API lấy Chuyên khoa và Thông tin Bác sĩ
       const [resSpec, resDoc] = await Promise.all([
-        axios.get("http://localhost:8081/api/specialties"),
-        axios.get(`http://localhost:8081/api/doctor-info/${user.id}`),
+        axios.get("http://localhost:8080/api/specialties"),
+        axios.get(`http://localhost:8080/api/users/doctor-info/${user.id}`),
       ]);
 
       if (resSpec.data.EC === 0) {
@@ -43,7 +43,7 @@ const DoctorProfilePage = () => {
       if (resDoc.data && resDoc.data.EC === 0 && resDoc.data.DT) {
         const data = resDoc.data.DT;
         const userInfo = data.User || {};
-        const specialtyInfo = data.Specialty || {};
+        const specialtyInfo = data.specialty || {};
 
         setProfile({
           id: userInfo.id || user.id,
@@ -97,7 +97,7 @@ const DoctorProfilePage = () => {
       console.log("Đang gửi dữ liệu:", payload); // Debug xem log có chạy không
 
       const res = await axios.put(
-        "http://localhost:8081/api/doctor-info",
+        "http://localhost:8080/api/users/doctor-info",
         payload,
         {
           headers: { Authorization: `Bearer ${token}` },

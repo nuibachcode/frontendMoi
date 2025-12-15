@@ -63,7 +63,7 @@ export const UserRoutes = [
     element: BookingHistory,
     layout: DefaultLayout,
     isPrivate: false,
-    roles: [3],
+    // roles: [3],
   },
   {
     path: "/about",

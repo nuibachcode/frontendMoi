@@ -54,7 +54,7 @@ const PatientProfile = () => {
   // Hàm gọi API lấy thông tin
   const fetchUserProfile = async (id, token) => {
     try {
-      const res = await axios.get(`http://localhost:8081/api/users/${id}`, {
+      const res = await axios.get(`http://localhost:8080/api/users/${id}`, {
         headers: { Authorization: `Bearer ${token}` }, // Gửi kèm Token để qua được protectedRoute
       });
 
@@ -121,7 +121,7 @@ const PatientProfile = () => {
       };
 
       const res = await axios.put(
-        `http://localhost:8081/api/users/${userId}`,
+        `http://localhost:8080/api/users/${userId}`,
         dataToUpdate,
         {
           headers: { Authorization: `Bearer ${token}` },
